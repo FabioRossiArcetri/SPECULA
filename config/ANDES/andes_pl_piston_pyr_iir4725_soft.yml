@@ -1,0 +1,346 @@
+andes_ifunc:
+  class: IFunc
+  tag: ANDES_400pix_all_modes
+atmo:
+  Cn2:
+  - 0.7954
+  - 0.154
+  - 0.0506
+  L0: 50
+  class: AtmoEvolution
+  fov: 120.0
+  heights:
+  - 528.0
+  - 9015.0
+  - 16824.0
+  inputs:
+    seeing: seeing.output
+    wind_direction: wind_direction.output
+    wind_speed: wind_speed.output
+  outputs:
+  - layer_list
+  seed: 2
+  simul_params_ref: main
+control_ho:
+  class: IirFilter
+  delay: 2
+  iir_filter_data_ref: temporal_ho
+  inputs:
+    delta_comm: modalrec.out_modes
+  outputs:
+  - out_comm
+data_store:
+  class: DataStore
+  inputs:
+    input_list:
+    - resMod-modal_analysis.out_modes
+    - measPist-pl_unwrap.out_pistons
+    - agreement-pl_unwrap.out_agreement
+    - wrapped-pl_rec.out_pistons_wrapped
+    - comm-integrator.out_comm
+    - srRes-psf.out_sr
+    - through-pl_sensor.out_throughput
+  store_dir: ./output/andes_pl_piston
+detector:
+  background_noise: false
+  bandw: 400
+  binning: 1
+  class: CCD
+  darkcurrent_noise: false
+  dt: 0.002
+  excess_noise: true
+  excess_seed: 2
+  inputs:
+    in_i: pyramid.out_i
+  outputs:
+  - out_pixels
+  photon_noise: true
+  photon_seed: 2
+  quantum_eff: 1.0
+  readout_level: 0.5
+  readout_noise: true
+  readout_seed: 2
+  simul_params_ref: main
+  size:
+  - 240
+  - 240
+disturbance_petals:
+  amp:
+  - 0
+  - 0
+  - 0
+  - 0
+  - 0
+  - 0
+  - 0
+  - 0
+  - 0
+  - 0
+  class: WaveGenerator
+  constant:
+  - 1600
+  - 0
+  - 0
+  - 0
+  - 0
+  - 0
+  - 0
+  - 0
+  - 0
+  - 0
+dm_correction:
+  class: DM
+  height: 0
+  ifunc_ref: andes_ifunc
+  inputs:
+    in_command: integrator.out_comm
+  nmodes: 5
+  outputs:
+  - out_layer
+  simul_params_ref: main
+dm_ho:
+  class: DM
+  height: 0
+  ifunc_ref: ho_ifunc
+  inputs:
+    in_command: control_ho.out_comm
+  m2c_object: andes_ho79_kl
+  nmodes: 4725
+  outputs:
+  - out_layer
+  sign: -1
+  simul_params_ref: main
+dm_petals:
+  class: DM
+  height: 0
+  ifunc_ref: andes_ifunc
+  inputs:
+    in_command: disturbance_petals.output
+  outputs:
+  - out_layer
+  sign: 1
+  simul_params_ref: main
+ho_ifunc:
+  class: IFunc
+  tag: andes_ho79
+ho_ifunc_inv:
+  class: IFuncInv
+  tag: andes_ho79_inv
+integrator:
+  class: Integrator
+  delay: 0
+  inputs:
+    delta_comm: pl_unwrap.out_pistons
+  int_gain:
+  - 0.5
+  n_modes:
+  - 5
+  outputs:
+  - out_comm
+  - out_comm_no_delay
+main:
+  class: SimulParams
+  pixel_pitch: 0.0975
+  pixel_pupil: 400
+  root_dir: ./calib
+  time_step: 0.002
+  total_time: 0.04
+  zenithAngleInDeg: 30.0
+modal_analysis:
+  class: ModalAnalysis
+  ifunc_ref: andes_ifunc
+  inputs:
+    in_ef: prop.out_wfs_source_ef
+  nmodes: 5
+modalrec:
+  class: Modalrec
+  inputs:
+    in_slopes: slopec.out_slopes
+  outputs:
+  - out_modes
+  recmat_object: pl19_1200_pyr_kl4725_rec
+pl_char:
+  class: LanternCharacterization
+  tag: pl19_1200_1100_1300_10nm
+pl_model:
+  class: LanternClosedFormModel
+  tag: pl19_1200_closed_form_ao120_1100_1300_10nm
+pl_rec:
+  class: LanternPistonReconstructor
+  inputs:
+    in_signals: pl_sensor.out_signals
+  outputs:
+  - out_pistons_wrapped
+  - out_confidence
+  piston_model_ref: pl_model
+pl_sensor:
+  class: DispersedLanternSensor
+  inputs:
+    in_ef: prop.out_wfs_source_ef
+  outputs:
+  - out_signals
+  - out_mode_amplitudes
+  - out_throughput
+  pad_factor: 4
+  pl_char_ref: pl_char
+  simul_params_ref: main
+pl_unwrap:
+  class: SpectralPistonUnwrapper
+  inputs:
+    in_confidence: pl_rec.out_confidence
+    in_pistons_wrapped: pl_rec.out_pistons_wrapped
+  outputs:
+  - out_pistons
+  - out_agreement
+  piston_model_ref: pl_model
+  pspan: 4800
+prop:
+  class: AtmoPropagation
+  inputs:
+    atmo_layer_list:
+    - atmo.layer_list
+    common_layer_list:
+    - pupilstop
+    - dm_petals.out_layer:-1
+    - dm_correction.out_layer:-1
+    - dm_ho.out_layer:-1
+  outputs:
+  - out_wfs_source_ef
+  simul_params_ref: main
+  source_dict_ref:
+  - wfs_source
+psf:
+  class: PSF
+  inputs:
+    in_ef: prop.out_wfs_source_ef
+  nd: 2
+  simul_params_ref: main
+  start_time: 0.004
+  wavelengthInNm: 1200
+pupilstop:
+  class: Pupilstop
+  tag: andes_400pix_mask
+pyramid:
+  class: ModulatedPyramid
+  fft_res: 4.0
+  fov: 2.1
+  fov_errinf: 0.1
+  fov_errsup: 9.0
+  inputs:
+    in_ef: prop.out_wfs_source_ef
+  mod_amp: 3.0
+  output_resolution: 240
+  outputs:
+  - out_i
+  pup_diam: 100.0
+  pup_dist: 120.0
+  rotAnglePhInDeg: 15.0
+  simul_params_ref: main
+  wavelengthInNm: 1200
+seeing:
+  class: WaveGenerator
+  constant: 0.8
+  outputs:
+  - output
+slopec:
+  class: PyrSlopec
+  inputs:
+    in_pixels: detector.out_pixels
+  outputs:
+  - out_slopes
+  - out_pupdata
+  pupdata_object: pl19_1200_pyr_pupdata
+  slopes_from_intensity: true
+temporal_ho:
+  class: IirFilterData
+  den:
+  - - 0.995
+    - -1.995
+    - 1.0
+  - - -1.0
+    - 1.0
+    - 0.0
+  - - -0.99
+    - 1.0
+    - 0.0
+  - - -0.98
+    - 1.0
+    - 0.0
+  - - -0.95
+    - 1.0
+    - 0.0
+  - - -0.9
+    - 1.0
+    - 0.0
+  - - -0.5
+    - 1.0
+    - 0.0
+  n_modes:
+  - 2
+  - 98
+  - 900
+  - 1000
+  - 1000
+  - 1000
+  - 725
+  num:
+  - - 0.19125
+    - -0.65
+    - 0.5
+  - - 0.0
+    - 0.5
+    - 0.0
+  - - 0.0
+    - 0.5
+    - 0.0
+  - - 0.0
+    - 0.5
+    - 0.0
+  - - 0.0
+    - 0.5
+    - 0.0
+  - - 0.0
+    - 0.5
+    - 0.0
+  - - 0.0
+    - 0.02
+    - 0.0
+  ordden:
+  - 3
+  - 2
+  - 2
+  - 2
+  - 2
+  - 2
+  - 2
+  ordnum:
+  - 3
+  - 2
+  - 2
+  - 2
+  - 2
+  - 2
+  - 2
+wfs_source:
+  class: Source
+  magnitude: 8
+  polar_coordinates:
+  - 0.0
+  - 0.0
+  wavelengthInNm: 1200
+wind_direction:
+  class: WaveGenerator
+  constant:
+  - -19.57
+  - -174.84
+  - 29.13
+  outputs:
+  - output
+wind_speed:
+  class: WaveGenerator
+  constant:
+  - 8.0
+  - 8.0
+  - 8.0
+  outputs:
+  - output

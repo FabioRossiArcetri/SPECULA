@@ -1,0 +1,41 @@
+# Source attribution: atmosphere ONLY (0.8"), the M1 and M2 errors removed; closed form, gated piston loop, gain 0.3.
+seeing_override:
+  constant: 0.8
+
+remove: ['static_aber_M1', 'disturbance_M1', 'dm_M1', 'windshake_M2', 'dm_M2', 'DefAstComas_M2', 'dm_DefAstComas_M2']
+
+prop_override:
+  inputs:
+    atmo_layer_list: ['atmo.layer_list']
+    common_layer_list: ['pupilstop',
+                        'dm_petals.out_layer',
+                        'dm.out_layer:-1',
+                        ]
+
+piston_gate:
+  class: 'TimeHistoryGenerator'
+  time_hist_object: 'pl19_1200_piston_gate_100_600'
+  outputs: ['output']
+
+integrator_override:
+  int_gain: [0.3]
+  inputs:
+    delta_comm: 'pl_unwrap.out_pistons'
+    gain_mod: 'piston_gate.output'
+
+pl_unwrap_override:
+  pspan: 4800
+
+data_store_override:
+  store_dir: './output/budget_atmo/'
+  inputs:
+    input_list: ['resPetal-petal_analysis.out_modes',
+                 'resMod-modal_analysis.out_modes',
+                 'commPet-integrator.out_comm',
+                 'srJ-psf_J.out_sr',
+                 'srK-psf_K.out_sr',
+                 'through-pl_sensor.out_throughput',
+                 'pistMeas-pl_unwrap.out_pistons',
+                 'wrapped-pl_rec.out_pistons_wrapped',
+                 'pistRaw-pl_unwrap.out_pistons_raw',
+                 'rejected-pl_unwrap.out_rejected']

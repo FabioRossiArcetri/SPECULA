@@ -1,0 +1,16 @@
+# Piston loop gated: open (gain_mod 0) until 200 ms, while the M4 loop converges; closed after.
+piston_gate:
+  class: 'TimeHistoryGenerator'
+  time_hist_object: 'pl19_1200_piston_gate_100'
+  outputs: ['output']
+
+integrator_override:
+  inputs:
+    delta_comm: 'pl_unwrap.out_pistons'
+    gain_mod: 'piston_gate.output'
+
+pl_unwrap_override:
+  pspan: 8000
+
+data_store_override:
+  store_dir: './output/gate_atmo_8000/'

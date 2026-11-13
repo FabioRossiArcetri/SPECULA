@@ -1,0 +1,16 @@
+# History case, 1 petal: ejections every 50 ms from 300 ms, piston loop gated until 200 ms.
+piston_gate:
+  class: 'TimeHistoryGenerator'
+  time_hist_object: 'pl19_1200_piston_gate_100_600'
+  outputs: ['output']
+
+integrator_override:
+  inputs:
+    delta_comm: 'pl_unwrap.out_pistons'
+    gain_mod: 'piston_gate.output'
+
+ejections_override:
+  time_hist_object: 'pl19_1200_eject1_seed1_50ms'
+
+data_store_override:
+  store_dir: './output/eject50_1/'

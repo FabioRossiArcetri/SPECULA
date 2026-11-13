@@ -1,0 +1,418 @@
+# ANDES SCAO with the dispersed photonic lantern closing the petal pistons.
+# Base: /raid2/andes/config/params_andes.yml (sauron), copied unchanged; the lift
+# (SoftLimiter + MMSE modes<->petals recmats) is removed and the lantern chain of
+# config/ANDES/andes_pl_piston.yml is inserted. Calibration root: ./calib
+# assembled by tools/andes/make_sauron_pl_calib.sh
+
+# ANDES simulations with MMSE Soft-Limiter
+
+main:
+  class:             'SimulParams'
+  root_dir:          './calib_sauron'
+  pixel_pupil:       400
+  pixel_pitch:       0.0975                 # 39./400. [m] Pitch of the pupil phase array
+  total_time:        5.000                  # [s] Total simulation running time
+  time_step:         0.002                  # [s] Simulation time step
+  zenithAngleInDeg:  30.0                   # [deg] Zenith angle
+
+seeing:
+  class:             'WaveGenerator'
+  constant:          0.65                    # [arcsec] seeing value
+  outputs: ['output']
+
+
+wind_speed:
+  class:             'WaveGenerator'
+  constant:          [8.0, 8.0, 8.0]        # [m/s] Wind speed value
+  outputs: ['output']
+
+
+wind_direction:
+  class:             'WaveGenerator'
+  constant:          [-19.57, -174.84, 29.13]  # [degrees] Wind direction value
+  outputs: ['output']
+
+
+wfs_source:
+  class:             'Source'
+  polar_coordinates: [0.0, 0.0]             # [arcsec, degrees] source polar coordinates
+  height:            .inf                   # Source height [m]
+  magnitude:         8                      # source magnitude
+  wavelengthInNm:    800                    # [nm] wavelength
+
+
+pupilstop:
+  class: 'Pupilstop'
+  tag: 'EELT400pp0.0963m_spider2023_hexObstr'
+
+
+atmo:
+  class:                'AtmoEvolution'
+  simul_params_ref:     'main'
+  L0:                   25                   # [m] Outer scale
+  heights:              [528.0, 9015.0, 16824.0]  # [m] layer heights at 0 zenith angle
+  Cn2:                  [0.7954, 0.154, 0.0506]   # Cn2 weights (total must be eq 1)
+  fov:                  120.0                # available FoV in the turbulence
+  seed:                 2                    # layers generation seed
+  inputs:
+    seeing: 'seeing.output'
+    wind_speed: 'wind_speed.output'
+    wind_direction: 'wind_direction.output'
+  outputs: ['layer_list']
+
+
+# ---------------------------------------------------------------------------
+# The dispersed photonic lantern and the petal-piston loop (replaces the lift)
+# ---------------------------------------------------------------------------
+pl_char:
+  class:             'LanternCharacterization'
+  tag:               'pl19_1200_1100_1300_10nm'
+
+
+pl_model:
+  class:             'LanternClosedFormModel'
+  tag:               'pl19_1200_closed_form_ao150_1100_1300_10nm'
+  # the reconstructor of the PLREC study, fitted on the 150 nm AO dataset at
+  # 1100-1300 nm in 10 nm steps; see config/ANDES/andes_pl_piston.yml for the
+  # comparison with the cubic OMP and with the characterization-only variant
+
+pl_sensor:
+  class:             'DispersedLanternSensor'
+  simul_params_ref:  'main'
+  pl_char_ref:       'pl_char'
+  pad_factor:        4                      # 4 pixels per lambda/D, as the characterization
+  inputs:
+    in_ef:           'prop.out_wfs_source_ef'
+  outputs:           ['out_signals', 'out_mode_amplitudes', 'out_throughput']
+
+# Per-wavelength wrapped pistons: the OMP cubic reconstructor, one model per wavelength
+
+pl_rec:
+  class:             'LanternPistonReconstructor'
+  piston_model_ref:   'pl_model'
+  inputs:
+    in_signals:      'pl_sensor.out_signals'
+  outputs:           ['out_pistons_wrapped', 'out_confidence']
+
+# ... fused across the wavelengths into the absolute piston
+
+pl_unwrap:
+  class:             'SpectralPistonUnwrapper'
+  piston_model_ref:   'pl_model'
+  pspan:             4800                   # [nm] capture range, +-4 lambda at 1200 nm
+  reject_jump_nm:    550                    # [nm] wrong-fringe rejection: a one-step jump of ~1 lambda is held
+  inputs:
+    in_pistons_wrapped: 'pl_rec.out_pistons_wrapped'
+    in_confidence:      'pl_rec.out_confidence'
+  outputs:           ['out_pistons', 'out_agreement']
+
+# ---------------------------------------------------------------------------
+# The petal-piston loop
+# ---------------------------------------------------------------------------
+
+integrator:
+  class:             'Integrator'
+  int_gain:          [0.5]                  # piston loop closed: an ejection in ~7 steps
+  n_modes:           [5]
+  delay:             0                      # [step] on top of the dm layer's own lag: at gain 0.4 one more step oscillates
+  inputs:
+    delta_comm:      'pl_unwrap.out_pistons'
+  outputs:           ['out_comm', 'out_comm_no_delay']
+
+
+petal_to_m4:
+  class:             'MVM'
+  matrix_object:     'M4_4000modes_from_petal_pistons'   # (4000, 5): M4 modal command of each unit petal piston
+  # least squares on the M4 modes; they hold 99.99% of each petal piston (the rest: the spider edges)
+  inputs:
+    in_vector:       'integrator.out_comm'
+  outputs:           ['out_vector']
+
+
+m4_command:
+  class:             'BaseOperation'
+  sum:               true                   # one mirror: the high-order command plus the petal command
+  inputs:
+    in_value1:       'control.out_comm'
+    in_value2:       'petal_to_m4.out_vector'
+  outputs:           ['out_value']
+
+
+# ---------------------------------------------------------------------------
+# Diagnostics: the residual wavefront in the DM modal basis, and the PSF
+# ---------------------------------------------------------------------------
+
+
+disturbance_petals:
+  class:             'WaveGenerator'
+  wave_type:         'SQUARE' 
+  # no petals
+  constant:          [0, 0, 0, 0, 0, 0, 0, 0, 0, 0]  # [nm] Petals disturbance in nm RMS
+  freq:              [0, 0, 0, 0, 0, 0, 0, 0, 0, 0]  # [Hz] Petals disturbance frequency
+  amp:               [0, 0, 0, 0, 0, 0, 0, 0, 0, 0]  # Petals disturbance amplitude in nm RMS
+  # square wave petals
+  #constant:          [0,   -100, 0, 100, 0, 0, 0, 0, 0, 0]  # [nm] Petals disturbance in nm RMS
+  #freq:              [0,   2,    0, 2, 0, 0, 0, 0, 0, 0]  # [Hz] Petals disturbance frequency
+  #amp:               [0,   100,  0, -100, 0, 0, 0, 0, 0, 0]  # Petals disturbance amplitude in nm RMS
+  outputs: ['output']
+
+
+dm_petals:
+  class:             'DM'
+  simul_params_ref:  'main'
+  ifunc_object:      'ANDES_400pix_all_modes'
+  sign:              1
+  height:            0                       # DM height [m]
+  inputs:
+    in_command: 'disturbance_petals.output'
+  outputs: ['out_layer']
+
+
+static_aber_M1:
+  class: 'Layer'
+  tag: 'M1stat_ps400_layer'
+
+
+disturbance_M1:
+  class:                'TimeHistoryGenerator'
+  time_hist_object:     'M1wind2mps_backstructure+hardpact_Optical2022_specula'
+  outputs: ['output']
+
+
+dm_M1:
+  class:             'DM'
+  simul_params_ref:  'main'
+  ifunc_object:      'M1_400pix_ifunc'
+  sign:              1
+  nmodes:            2394                    # number of modes
+  height:            0                       # DM height [m]
+  inputs:
+    in_command: 'disturbance_M1.output'
+  outputs: ['out_layer']
+
+
+windshake_M2:
+  class:                'TimeHistoryGenerator'
+  time_hist_object:     'M2windShake500HzT30.0s_2022_startFrom0_s0_specula'
+  outputs: ['output']
+
+
+dm_M2:
+  class:             'DM'
+  simul_params_ref:  'main'
+  type_str:          'zernike'              # modes type
+  sign:              1
+  nmodes:            2                      # number of modes
+  obsratio:          0.2                    # obstruction dimension ratio w.r.t. diameter  
+  height:            0                      # DM height [m]
+  inputs:
+    in_command: 'windshake_M2.output'
+  outputs: ['out_layer']
+
+
+DefAstComas_M2:
+  class:                'TimeHistoryGenerator'
+  time_hist_object:     'M2lowOrders500HzT30.0s_2022_s0_specula'
+  outputs: ['output']
+
+
+dm_DefAstComas_M2:
+  class:             'DM'
+  simul_params_ref:  'main'
+  type_str:          'zernike'              # modes type
+  sign:              1
+  nmodes:            7                      # number of modes
+  start_mode:        2
+  obsratio:          0.2                    # obstruction dimension ratio w.r.t. diameter  
+  height:            0                      # DM height [m]
+  inputs:
+    in_command: 'DefAstComas_M2.output'
+  outputs: ['out_layer']
+
+prop:
+  class:                'AtmoPropagation'
+  simul_params_ref:     'main'
+  source_dict_ref:      ['wfs_source']
+  inputs:
+    atmo_layer_list: ['atmo.layer_list']
+    common_layer_list: ['pupilstop',
+                        'dm_petals.out_layer',
+                        'static_aber_M1',
+                        'dm_M1.out_layer',
+                        'dm_M2.out_layer',
+                        'dm_DefAstComas_M2.out_layer',
+                        'dm.out_layer:-1',
+                        ]
+  outputs: ['out_wfs_source_ef']
+
+
+pyramid:
+  class:             'ModulatedPyramid'
+  simul_params_ref:  'main'
+  pup_diam:          100.0                   # Pupil diameter in subapertures
+  pup_dist:          120.0                   # Separation between pupil centers in subapertures
+  fov:               2.1                     # Requested field-of-view [arcsec]
+  fov_errinf:        0.1                     # Maximum error in reducing fov
+  fov_errsup:        9.0                     # Maximum error in increasing fov
+  mod_amp:           3.0                     # Modulation radius (in lambda/D units)
+  output_resolution: 240                     # Output sampling [usually corresponding to CCD pixels]
+  fft_res:           4.0                     # pyramid focal-plane PSF sampling in lambda/D units
+  wavelengthInNm:    800                     # [nm] Pyramid wavelength
+  rotAnglePhInDeg:   15.0
+  inputs:
+    in_ef: 'prop.out_wfs_source_ef'
+  outputs: ['out_i']
+
+
+detector:
+  class:             'CCD'
+  simul_params_ref:  'main'
+  size:              [240, 240]              # Detector size in pixels
+  dt:                0.002                   # [s] Detector integration time
+  bandw:             400                     # [nm] Sensor bandwidth
+  binning:           1                       # detector binning
+  photon_noise:      true                    # activate photon noise
+  readout_noise:     true                    # activate readout noise
+  readout_level:     0.5                     # readout noise in [e-/pix/frame]
+  quantum_eff:       1.0                     # total throughput
+  photon_seed:       2                       # photon noise seed
+  readout_seed:      2                       # RON seed
+  excess_seed:       2                       # excess noise seed
+  excess_noise:      true                    # activate Excess noise (EMCCDs)
+  background_noise:  false                   # activate sky background noise
+  darkcurrent_noise: false                   # activate dark current noise
+  inputs:
+    in_i: 'pyramid.out_i'
+  outputs: ['out_pixels']
+
+
+slopec:
+  class:             'PyrSlopec'
+  pupdata_object:    'OOMAOSubPupilsSelection_hexObstr_rot15'  # tag of the pyramid WFS pupils
+  slopes_from_intensity: true               # compute slopes from intensity
+  inputs:
+    in_pixels: 'detector.out_pixels'
+  outputs: ['out_slopes', 'out_pupdata']
+
+
+modalrec:
+  class:              'Modalrec'
+  recmat_object:      'andes_ps400p0.097_pyr100x100_wl850_fv2.1_ft4.0_slInten_ma3_bn1_th_mn4000_noSlaving_hexObstr_spider2023_OOMAO_rot15'
+  nmodes:             4000                   # number of modes
+  inputs:
+    in_slopes: 'slopec.out_slopes'
+  outputs: ['out_modes']
+
+
+# IIR on TT and integrator for other modes
+temporal_filter:
+  class:            'IirFilterData'
+  # w/ forgetting factors (leaky integrators)
+  ordnum:           [3,                       2,                   2,                   2,                   2,                   2]
+  ordden:           [3,                       2,                   2,                   2,                   2,                   2]
+  num:              [[0.19125, -0.65,  0.5],  [ 0.0, 0.50, 0.0],   [ 0.0, 0.50, 0.0],   [ 0.0, 0.50, 0.0],   [ 0.0, 0.50, 0.0],   [ 0.0, 0.50, 0.0]] # seeing 0.65" z=30deg
+  #num:              [[0.2295, -0.78,  0.6],  [ 0.0, 0.55, 0.0],   [ 0.0, 0.55, 0.0],   [ 0.0, 0.55, 0.0],   [ 0.0, 0.50, 0.0],   [ 0.0, 0.45, 0.0]] # seeing 0.80" z=0deg
+  #num:              [[0.2295, -0.78,  0.6],  [ 0.0, 0.60, 0.0],   [ 0.0, 0.60, 0.0],   [ 0.0, 0.60, 0.0],   [ 0.0, 0.50, 0.0],   [ 0.0, 0.50, 0.0]] # seeing 1.00" z=0deg
+  den:              [[0.995,   -1.995, 1.0],  [-1.0,  1.0, 0.0],   [-0.99, 1.0, 0.0],   [-0.98, 1.0, 0.0],   [-0.95, 1.0, 0.0],   [-0.9, 1.0, 0.0]]
+  n_modes:          [2,                       98,                  900,                 1000,                1000,                1000]
+
+
+control:
+  class:                'IirFilter'
+  delay:                2                      # Total temporal delay in time steps
+  iir_filter_data_ref:  'temporal_filter'
+  inputs:
+    delta_comm: 'modalrec.out_modes'
+  outputs: ['out_comm']
+
+
+ifunc_m4:
+  class:   'IFunc'
+  tag:     'ANDES_400pix_79nacts_cir__5zern_10000.0cn_OOMAO_hexObstr'
+
+
+dm:
+  class:             'DM'
+  simul_params_ref:  'main'
+  ifunc_ref:         'ifunc_m4'
+  nmodes:            4000                    # number of modes
+  height:            0                       # DM height [m]
+  inputs:
+    in_command: 'm4_command.out_value'
+  outputs: ['out_layer']
+
+
+ef_reflection:
+  class: 'ElectricFieldReflection'
+  inputs:
+    in_ef: 'dm.out_layer'
+  outputs: ['out_ef']
+
+
+ef_combinator:
+  class: 'ElectricFieldCombinator'
+  inputs:
+    in_ef1: 'prop.out_wfs_source_ef'
+    in_ef2: 'ef_reflection.out_ef'
+  outputs: ['out_ef']
+
+
+ifunc_inv_object:
+  class: 'IFuncInv'
+  tag: 'base_400px_81acts_4643modes_inv'
+
+
+modal_analysis:
+  class: 'ModalAnalysis'
+  ifunc_inv_ref: 'ifunc_inv_object'
+  inputs:
+    in_ef: 'prop.out_wfs_source_ef'
+  outputs: ['out_modes']
+
+
+modal_analysis_input:
+  class: 'ModalAnalysis'
+  ifunc_inv_ref: 'ifunc_inv_object'
+  inputs:
+    in_ef: 'ef_combinator.out_ef'
+  outputs: ['out_modes']
+
+
+ifunc_petals:
+  class:   'IFunc'
+  tag:     'ifunc_400p_6petals_ELT_mask'
+
+
+petal_analysis:
+  class: 'ModalAnalysis'
+  ifunc_inv_object: 'ANDES_400pix_all_modes_inv'
+  nmodes: 5
+  inputs:
+    in_ef: 'prop.out_wfs_source_ef'
+  outputs: ['out_modes']
+
+
+psf:
+  class:             'PSF'
+  simul_params_ref:  'main'
+  wavelengthInNm:    2200                   # [nm] Imaging wavelength
+  nd:                3                       # padding coefficient for PSF computation
+  start_time:        0.05                   # PSF integration start time
+  inputs:
+    in_ef: 'prop.out_wfs_source_ef'
+  outputs: ['out_psf', 'out_sr']
+
+
+data_store:
+  class:             'DataStore'
+  store_dir:         './output/andesUnwrap/'             # Data result directory: 'store_dir'/TN/
+  inputs:
+    input_list: ['resMod-modal_analysis.out_modes',
+                 'inMod-modal_analysis_input.out_modes',
+                 'resPetal-petal_analysis.out_modes',
+                 'deltaComm-modalrec.out_modes',
+                 'comm-control.out_comm',
+                 'srRes-psf.out_sr']
+
+
+

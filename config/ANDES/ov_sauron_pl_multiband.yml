@@ -1,0 +1,89 @@
+# Multi-band version: one source per channel, so each sensor gets a field at its own wavelength.
+#
+# The bug this fixes: the sauron configuration has a single source at 800 nm (the pyramid band),
+# and the lantern was being fed that field while its characterization and reconstructor are
+# 1100-1300 nm. The lantern now has its own 1200 nm source, and the two science PSFs have
+# theirs (J 1250 nm, K 2200 nm). All four sources share one propagation, hence one atmosphere
+# and one set of DMs.
+#
+# 600 steps of 2 ms; piston loop gain 0.1 and +-4000 nm capture, as in the converged run.
+main_override:
+  total_time: 1.2
+  display_server: false
+
+integrator_override:
+  int_gain: [0.1]
+
+pl_unwrap_override:
+  pspan: 8000
+
+# --- one source per channel -----------------------------------------------------
+lantern_source:
+  class: 'Source'
+  polar_coordinates: [0.0, 0.0]
+  height: .inf
+  magnitude: 8
+  wavelengthInNm: 1200
+
+sci_J:
+  class: 'Source'
+  polar_coordinates: [0.0, 0.0]
+  height: .inf
+  magnitude: 8
+  wavelengthInNm: 1250
+
+sci_K:
+  class: 'Source'
+  polar_coordinates: [0.0, 0.0]
+  height: .inf
+  magnitude: 8
+  wavelengthInNm: 2200
+
+prop_override:
+  source_dict_ref: ['wfs_source', 'lantern_source', 'sci_J', 'sci_K']
+
+# --- the lantern sees its own 1200 nm field -------------------------------------
+pl_sensor_override:
+  inputs:
+    in_ef: 'prop.out_lantern_source_ef'
+
+# --- one PSF per science band, from its own field -------------------------------
+psf_J:
+  class: 'PSF'
+  simul_params_ref: 'main'
+  wavelengthInNm: 1250
+  nd: 3
+  start_time: 0.05
+  inputs:
+    in_ef: 'prop.out_sci_J_ef'
+  outputs: ['out_psf', 'out_sr']
+
+psf_K:
+  class: 'PSF'
+  simul_params_ref: 'main'
+  wavelengthInNm: 2200
+  nd: 3
+  start_time: 0.05
+  inputs:
+    in_ef: 'prop.out_sci_K_ef'
+  outputs: ['out_psf', 'out_sr']
+
+# the old psf looked at the 800 nm field with a 2200 nm scale: replaced by the two above
+remove: ['psf']
+
+data_store_override:
+  class: 'DataStore'
+  store_dir: './output/sauron_pl_multiband/'
+  inputs:
+    input_list: ['resPetal-petal_analysis.out_modes',
+                 'resMod-modal_analysis.out_modes',
+                 'comm-control.out_comm',
+                 'commPet-integrator.out_comm',
+                 'srJ-psf_J.out_sr',
+                 'srK-psf_K.out_sr',
+                 'through-pl_sensor.out_throughput',
+                 'pistMeas-pl_unwrap.out_pistons',
+                 'agree-pl_unwrap.out_agreement',
+                 'wrapped-pl_rec.out_pistons_wrapped',
+                 'pistRaw-pl_unwrap.out_pistons_raw',
+                 'rejected-pl_unwrap.out_rejected']

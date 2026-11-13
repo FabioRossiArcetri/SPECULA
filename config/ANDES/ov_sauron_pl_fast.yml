@@ -1,0 +1,36 @@
+# Same simulation with the plotting/diagnostic objects removed.
+#
+# Removed (none of them is in the optical or control path):
+#   psf                  builds the 2200 nm PSF image (nd = 3) to report a Strehl
+#   ef_reflection        reflects dm.out_layer into the diagnostics only
+#   ef_combinator        combines that reflection with the propagated field
+#   modal_analysis_input analyses that combination: a diagnostic of the "input" modes
+#
+# Strehl is recovered outside the simulation from the stored residual modes (Marechal),
+# which is what the slides need; the run itself no longer pays for the image.
+#
+# 200 steps, so the step rate can be compared with the 3.2 Hz of the full configuration.
+main_override:
+  total_time: 0.4
+  display_server: false
+
+integrator_override:
+  int_gain: [0.3]
+
+pl_unwrap_override:
+  pspan: 8000
+
+remove: ['psf', 'ef_reflection', 'ef_combinator', 'modal_analysis_input']
+
+data_store_override:
+  class: 'DataStore'
+  store_dir: './output/sauron_pl_fast/'
+  inputs:
+    input_list: ['resPetal-petal_analysis.out_modes',
+                 'resMod-modal_analysis.out_modes',
+                 'comm-control.out_comm',
+                 'commPet-integrator.out_comm',
+                 'through-pl_sensor.out_throughput',
+                 'pistMeas-pl_unwrap.out_pistons',
+                 'agree-pl_unwrap.out_agreement',
+                 'wrapped-pl_rec.out_pistons_wrapped']

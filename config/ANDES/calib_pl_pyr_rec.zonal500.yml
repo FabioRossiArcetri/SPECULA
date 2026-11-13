@@ -1,0 +1,59 @@
+---
+# Interaction matrix and reconstructor for the ANDES-PL pyramid WFS, computed on the
+# 79-actuator high-order DM of the simulation (calib/ifunc/andes_ho79), push-pull on
+# its first 500 modes, no noise, one step per mode.
+# Results: calib/im/pl19_1200_pyr_im, calib/rec/pl19_1200_pyr_rec
+#
+#   specula config/ANDES/andes_pl_piston_pyr.yml config/ANDES/calib_pl_pyr_rec.yml --cpu
+#
+# NMODES must equal `control_ho.n_modes` in andes_pl_piston_pyr.yml.
+
+pushpull:
+  class: 'PushPullGenerator'
+  nmodes: 500
+  vect_amplitude: [50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50]
+  outputs: ['output']
+
+main_override:
+  total_time: 1.010            # 505 steps of 2 ms: one per mode, plus margin
+  display_server: false
+
+prop_override:
+  inputs:
+    common_layer_list: ['pupilstop', 'dm_ho.out_layer']
+
+dm_ho_override:
+  sign: 1
+  inputs:
+    in_command: 'pushpull.output'
+
+detector_override:
+  photon_noise: false
+  readout_noise: false
+  excess_noise: false
+  background_noise: false
+
+im_calibrator:
+  class: 'ImCalibrator'
+  nmodes: 500
+  im_tag: 'pl19_1200_pyr_im'
+  overwrite: true
+  inputs:
+    in_slopes: 'slopec.out_slopes'
+    in_commands: 'pushpull.output'
+  outputs: ['out_intmat']
+
+rec_calibrator:
+  class: 'RecCalibrator'
+  nmodes: 500
+  rec_tag: 'pl19_1200_pyr_rec'
+  overwrite: true
+  inputs:
+    in_intmat: 'im_calibrator.out_intmat'
+
+# modalrec must go: it would try to load the reconstructor this run creates
+remove: ['seeing', 'wind_speed', 'wind_direction', 'atmo',
+         'andes_ifunc', 'disturbance_petals', 'dm_petals',
+         'ho_ifunc_inv', 'control_ho', 'modalrec',
+         'pl_char', 'pl_model', 'pl_sensor', 'pl_rec', 'pl_unwrap',
+         'integrator', 'dm_correction', 'modal_analysis', 'psf', 'data_store']

@@ -1,0 +1,20 @@
+# Short test of the sauron ANDES + PL configuration.
+# 100 steps of 2 ms, and the data store records the lantern quantities alongside the ones the
+# sauron configuration already saves (petal residual, Strehl, commands).
+main_override:
+  total_time: 0.2
+  display_server: false
+
+data_store_override:
+  class: 'DataStore'
+  store_dir: './output/sauron_pl_test/'
+  inputs:
+    input_list: ['resPetal-petal_analysis.out_modes',
+                 'resMod-modal_analysis.out_modes',
+                 'comm-control.out_comm',
+                 'commPet-integrator.out_comm',
+                 'srRes-psf.out_sr',
+                 'through-pl_sensor.out_throughput',
+                 'pistMeas-pl_unwrap.out_pistons',
+                 'agree-pl_unwrap.out_agreement',
+                 'wrapped-pl_rec.out_pistons_wrapped']

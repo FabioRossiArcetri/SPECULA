@@ -1,0 +1,4 @@
+pl_model_override:
+  tag: "pl19_1200_closed_form_ao120_1100_1300_10nm"
+data_store_override:
+  store_dir: "./output/diag_postao_120_rej/"

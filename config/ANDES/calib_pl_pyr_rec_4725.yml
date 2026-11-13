@@ -1,0 +1,64 @@
+---
+# Interaction matrix and reconstructor for the ANDES-PL pyramid WFS on the FULL KL basis of the
+# high-order DM: all 4725 modes of calib/m2c/andes_ho79_kl (4932 actuators, influence-function
+# covariance truncated at a condition number of 1e4). Push-pull at 50 nm per mode, no noise,
+# 2 steps per mode: total_time covers 2 x 4725 steps.
+#
+# Results: calib/im/pl19_1200_pyr_kl4725_im, calib/rec/pl19_1200_pyr_kl4725_rec
+# The 4000-mode calibration (calib_pl_pyr_rec.yml, tags *_kl4000_*) is left untouched.
+#
+#   specula config/ANDES/andes_pl_piston_pyr.yml config/ANDES/calib_pl_pyr_rec_4725.yml
+#
+# NMODES must equal `control_ho.n_modes` and `dm_ho.nmodes` in the configuration this is used with.
+
+pushpull:
+  class: 'PushPullGenerator'
+  nmodes: 4725
+  amp: 50.0
+  constant_amp: true
+  outputs: ['output']
+
+main_override:
+  total_time: 18.900            # 9450 steps of 2 ms: push and pull per mode, exactly
+  display_server: false
+
+prop_override:
+  inputs:
+    common_layer_list: ['pupilstop', 'dm_ho.out_layer']
+
+dm_ho_override:
+  nmodes: 4725                  # the DM must accept all of the modes being pushed
+  sign: 1
+  inputs:
+    in_command: 'pushpull.output'
+
+detector_override:
+  photon_noise: false
+  readout_noise: false
+  excess_noise: false
+  background_noise: false
+
+im_calibrator:
+  class: 'ImCalibrator'
+  nmodes: 4725
+  im_tag: 'pl19_1200_pyr_kl4725_im'
+  overwrite: true
+  inputs:
+    in_slopes: 'slopec.out_slopes'
+    in_commands: 'pushpull.output'
+  outputs: ['out_intmat']
+
+rec_calibrator:
+  class: 'RecCalibrator'
+  nmodes: 4725
+  rec_tag: 'pl19_1200_pyr_kl4725_rec'
+  overwrite: true
+  inputs:
+    in_intmat: 'im_calibrator.out_intmat'
+
+# modalrec must go: it would try to load the reconstructor this run creates
+remove: ['seeing', 'wind_speed', 'wind_direction', 'atmo',
+         'andes_ifunc', 'disturbance_petals', 'dm_petals',
+         'ho_ifunc_inv', 'control_ho', 'modalrec',
+         'pl_char', 'pl_model', 'pl_sensor', 'pl_rec', 'pl_unwrap',
+         'integrator', 'dm_correction', 'modal_analysis', 'psf', 'data_store']

@@ -1,0 +1,30 @@
+# Longer test of the sauron ANDES + PL configuration.
+# 600 steps of 2 ms (1.2 s, ~4 min on the RTX PRO 5000): long enough for the M4 loop to
+# converge and for the piston loop to walk in from the large initial petal pistons.
+#
+# The piston loop starts gently (gain 0.1 instead of 0.5) and the unwrap capture range is
+# widened to +-4000 nm: the initial petal pistons of this configuration are 4.7-7.5 um, far
+# outside the +-2.4 um of the +-2 lambda setting, which is what made the first run diverge.
+main_override:
+  total_time: 1.2
+  display_server: false
+
+integrator_override:
+  int_gain: [0.3]
+
+pl_unwrap_override:
+  pspan: 8000
+
+data_store_override:
+  class: 'DataStore'
+  store_dir: './output/sauron_pl_long/'
+  inputs:
+    input_list: ['resPetal-petal_analysis.out_modes',
+                 'resMod-modal_analysis.out_modes',
+                 'comm-control.out_comm',
+                 'commPet-integrator.out_comm',
+                 'srRes-psf.out_sr',
+                 'through-pl_sensor.out_throughput',
+                 'pistMeas-pl_unwrap.out_pistons',
+                 'agree-pl_unwrap.out_agreement',
+                 'wrapped-pl_rec.out_pistons_wrapped']
