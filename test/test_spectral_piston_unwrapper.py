@@ -58,6 +58,7 @@ def make_inputs(xp, pistons, conf=None, extra_shift=None):
 
 def run(obj, inputs, t=1):
     for name, value in inputs.items():
+        value.generation_time = t
         obj.inputs[name].set(value)
     obj.setup()
     obj.check_ready(t)
@@ -153,10 +154,36 @@ class TestSpectralPistonUnwrapper(unittest.TestCase):
             SpectralPistonUnwrapper(model, target_device_idx=target_device_idx)
         SpectralPistonUnwrapper(model, pspan=1800.0, target_device_idx=target_device_idx)
 
+    @cpu_and_gpu
+    def test_wrong_fringe_rejection(self, target_device_idx, xp):
+        # a one-step jump of about a wavelength is rejected (output 0, the integrator holds) and
+        # the next consistent estimate accepted; a genuine step is rejected once, then confirmed
+        model = make_model(target_device_idx=target_device_idx)
+        obj = SpectralPistonUnwrapper(model, reject_jump_nm=550.0, target_device_idx=target_device_idx)
+        seq = [[100.0, 100.0, 0.0], [100.0, 100.0, 0.0], [1250.0, 100.0, 0.0], [100.0, 1500.0, 0.0],
+               [100.0, 1500.0, 0.0]]
+        expected_rejected = [[0, 0, 0], [0, 0, 0], [1, 0, 0], [0, 1, 0], [0, 0, 0]]
+        for t, (pistons, rej) in enumerate(zip(seq, expected_rejected), start=1):
+            run(obj, make_inputs(xp, pistons), t=t)
+            raw = cpuArray(obj.outputs['out_pistons_raw'].value)
+            out = cpuArray(obj.outputs['out_pistons'].value)
+            np.testing.assert_allclose(raw, pistons, atol=1.0)
+            np.testing.assert_array_equal(cpuArray(obj.outputs['out_rejected'].value), rej)
+            np.testing.assert_allclose(out, np.where(np.asarray(rej) > 0, 0.0, pistons), atol=1.0)
+
+    @cpu_and_gpu
+    def test_no_rejection_by_default(self, target_device_idx, xp):
+        model = make_model(target_device_idx=target_device_idx)
+        obj = SpectralPistonUnwrapper(model, target_device_idx=target_device_idx)
+        for t, pistons in enumerate([[0.0, 0.0, 0.0], [0.0, 0.0, 0.0], [1500.0, 0.0, 0.0]], start=1):
+            run(obj, make_inputs(xp, pistons), t=t)
+        np.testing.assert_allclose(cpuArray(obj.outputs['out_pistons'].value), [1500.0, 0.0, 0.0], atol=1.0)
+        np.testing.assert_array_equal(cpuArray(obj.outputs['out_rejected'].value), 0)
+
     def test_names(self):
         for name in ('in_pistons_wrapped', 'in_confidence'):
             self.assertIn(name, SpectralPistonUnwrapper.input_names())
-        for name in ('out_pistons', 'out_agreement'):
+        for name in ('out_pistons', 'out_agreement', 'out_pistons_raw', 'out_rejected'):
             self.assertIn(name, SpectralPistonUnwrapper.output_names())
 
 

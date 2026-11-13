@@ -43,6 +43,17 @@ class SpectralPistonUnwrapper(BaseProcessingObj):
         residual scatter (default from the model).
     n_irls : int [1], optional
         Number of robust refinement iterations (default from the model).
+    reject_jump_nm : float [nm], optional
+        Wrong-fringe rejection. A wrong fringe is an estimate off by about one
+        wavelength for a single step, on which all the wavelengths agree (the
+        agreement score does not flag it). With this set, the estimate of a piston is
+        rejected -- ``out_pistons`` is 0 for it, so an integrator holds -- when it
+        differs from both of the two previous raw estimates by more than
+        ``reject_jump_nm + reject_rel * |previous|``. A genuine step is rejected once
+        and accepted at the next step, which confirms it. Default None: no rejection.
+    reject_rel : float [1], optional
+        Relative part of the rejection threshold (default 0.5), so that the
+        convergence after a large step is not rejected.
     target_device_idx : int [1], optional
         Target device for computation (CPU/GPU). Default is None
         (uses global setting).
@@ -68,6 +79,8 @@ class SpectralPistonUnwrapper(BaseProcessingObj):
                  n_irls: int = None,
                  sigma_nm: float = None,
                  sigma_floor_nm: float = None,
+                 reject_jump_nm: float = None,
+                 reject_rel: float = 0.5,
                  target_device_idx: int = None,
                  precision: int = None):
 
@@ -93,16 +106,30 @@ class SpectralPistonUnwrapper(BaseProcessingObj):
         self.sigma_nm = None if sigma_nm is None else float(sigma_nm)
         self.sigma_floor_nm = 0.0 if sigma_floor_nm is None else float(sigma_floor_nm)
         self._sigma_used = None
+        if reject_jump_nm is not None and reject_jump_nm <= 0:
+            raise ValueError('SpectralPistonUnwrapper reject_jump_nm must be positive')
+        if reject_rel < 0:
+            raise ValueError('SpectralPistonUnwrapper reject_rel must be >= 0')
+        self.reject_jump_nm = None if reject_jump_nm is None else float(reject_jump_nm)
+        self.reject_rel = float(reject_rel)
+        self._history = []                      # the last two raw estimates
 
         self.pistons = BaseValue('absolute piston estimates',
                                  target_device_idx=target_device_idx, precision=precision)
         self.agreement = BaseValue('agreement of the wavelengths with the piston estimate',
                                    target_device_idx=target_device_idx, precision=precision)
 
+        self.pistons_raw = BaseValue('absolute piston estimates before the wrong-fringe rejection',
+                                     target_device_idx=target_device_idx, precision=precision)
+        self.rejected = BaseValue('1 where the estimate was rejected as a wrong fringe',
+                                  target_device_idx=target_device_idx, precision=precision)
+
         self.inputs['in_pistons_wrapped'] = InputValue(type=BaseValue)
         self.inputs['in_confidence'] = InputValue(type=BaseValue)
         self.outputs['out_pistons'] = self.pistons
         self.outputs['out_agreement'] = self.agreement
+        self.outputs['out_pistons_raw'] = self.pistons_raw
+        self.outputs['out_rejected'] = self.rejected
 
     @classmethod
     def input_names(cls):
@@ -118,6 +145,8 @@ class SpectralPistonUnwrapper(BaseProcessingObj):
         return {
             'out_pistons': OutputDesc(BaseValue, 'Absolute piston estimates'),
             'out_agreement': OutputDesc(BaseValue, 'Agreement score of each piston estimate'),
+            'out_pistons_raw': OutputDesc(BaseValue, 'Absolute piston estimates before the rejection'),
+            'out_rejected': OutputDesc(BaseValue, '1 where the estimate was rejected as a wrong fringe'),
         }
 
     def setup(self):
@@ -136,6 +165,8 @@ class SpectralPistonUnwrapper(BaseProcessingObj):
             self._sigma_used = self.xp.full((self.model.n_outputs, self.model.n_wl),
                                             self.sigma_nm, dtype=self.dtype)
         self.agreement.value = self.xp.zeros(self.model.n_outputs, dtype=self.dtype)
+        self.pistons_raw.value = self.xp.zeros(self.model.n_outputs, dtype=self.dtype)
+        self.rejected.value = self.xp.zeros(self.model.n_outputs, dtype=self.dtype)
 
         lam = self.model.periods_nm
         self._lam = lam
@@ -210,9 +241,21 @@ class SpectralPistonUnwrapper(BaseProcessingObj):
         used = base > 0
         consistent = (xp.abs(shifted - p[:, None]) < lam[None, :] / 4) & used
         self.agreement.value = xp.sum(consistent, axis=1) / xp.maximum(xp.sum(used, axis=1), 1)
-        self.pistons.value = xp.clip(p, -1.5 * self.pspan, 1.5 * self.pspan)
+        p = xp.clip(p, -1.5 * self.pspan, 1.5 * self.pspan)
+        self.pistons_raw.value = p
+        reject = xp.zeros(p.shape, dtype=bool)
+        if self.reject_jump_nm is not None and len(self._history) == 2:
+            consistent = xp.zeros(p.shape, dtype=bool)
+            for previous in self._history:
+                consistent |= xp.abs(p - previous) <= self.reject_jump_nm + self.reject_rel * xp.abs(previous)
+            reject = ~consistent
+        self._history = [p.copy()] + self._history[:1]
+        self.rejected.value = reject.astype(self.dtype)
+        self.pistons.value = xp.where(reject, 0.0, p).astype(self.dtype)
 
     def post_trigger(self):
         super().post_trigger()
         self.pistons.generation_time = self.current_time
         self.agreement.generation_time = self.current_time
+        self.pistons_raw.generation_time = self.current_time
+        self.rejected.generation_time = self.current_time
