@@ -88,7 +88,7 @@ Paths inside the configurations are relative to the run directory:
 
 So always start runs from the run directory.
 
-`fpcf/runs_ron1.txt` lists the 127 runs of the current reference set (LIFT and closed form). These configurations have 1 e⁻ read noise on both petal cameras, as described below. The other ymls in `fpcf/` are earlier or auxiliary configurations:
+`fpcf/runs_ron1.txt` lists 127 runs (LIFT and closed form): the 109 of the current reference set and 18 `_plate` runs with an even-Zernike phase plate that is no longer used. Skip those, e.g. `tr -s ' ' '\n' < fpcf/runs_ron1.txt | grep -v _plate`. These configurations have 1 e⁻ read noise on both petal cameras, as described below. The other ymls in `fpcf/` are earlier or auxiliary configurations:
 - `cl_open_*`: closed AO loop with the petal loop open, as the reference for `analyze_closed.py`;
 - `fpcf_calib*`: the calibration runs;
 - `fpcf_rescal_s3`, `fpcf_ttgrid`, `cl_*_sq10c`: early tests.
@@ -145,18 +145,19 @@ The two estimators see identical images.
 
 **Diversity.** The suffix selects it:
 - no suffix: defocus (330 nm); `Lift`; `models.pkl`; root `calib_fpcf`;
-- `_smooth`: the smooth free-form phase plate, the recommended one; `LiftPlate`; `models_smooth.pkl`; root `calib_plate`;
-- `_plate`: the even-Zernike phase plate. It has been superseded by `_smooth`, and its runs are kept for reference. `LiftPlate`; `models_plate.pkl`; root `calib_plate`.
+- `_smooth`: the smooth free-form phase plate, the recommended one; `LiftPlate`; `models_smooth.pkl`; root `calib_plate`.
+
+The `_plate` configurations (an even-Zernike phase plate) are superseded by `_smooth` and are not part of the reference set; ignore them.
 
 | configurations (`<e>` = `lift` or `fpcf`) | what |
 | --- | --- |
-| `cl_<e>_ej{1,2,5}[_plate,_smooth]` | Closed-loop ejections: every 1 s, 1, 2 or 5 random petals jump to pistons uniform in ±3.4 µm (seeds 1, 2, 3). 30 s, 30 events |
+| `cl_<e>_ej{1,2,5}[_smooth]` | Closed-loop ejections: every 1 s, 1, 2 or 5 random petals jump to pistons uniform in ±3.4 µm (seeds 1, 2, 3). 30 s, 30 events |
 | `cl_<e>_ej{1,2,5}_m<mag>_t<T>[_p5]_smooth` | The same with the smooth plate at NGS magnitude 8–17 (it also drives the pyramid) and LIFT exposure T = 50–500 ms; `_p5`: one event every 5 s |
 | `cl_liftt_ej{1,2,5}` | LIFT with the `PetalController` instead of the ANDES unwrapper and integrators |
-| `cl_<e>_sq30[_plate]`, `cl_<e>_s065m8` | Closed loop with the 1600 nm square wave on petal 0 at 1 Hz (30 s and 10 s) |
-| `cl_<e>_rnd*[_plate]` | Closed loop, 20 s: all 5 petals jump to random pistons every 1 s. `rnd20c`, `rnd3n`, `rnd3t`, `rnd3s*` use the `PetalController` |
-| `fpcf_open_m{8,14,17}[_plate,_smooth]` | Petal loop open; random pistons injected on the LIFT branch only, new every 100 ms exposure. LIFT runs inside the simulation; the closed form is applied offline to the stored images (§6) |
-| `fpcf_hold_m{8,14,16,17}[_plate]` | The same, each piston set held for 1 s (10 exposures), to co-add frames offline into longer exposures (§6) |
+| `cl_<e>_sq30`, `cl_<e>_s065m8` | Closed loop with the 1600 nm square wave on petal 0 at 1 Hz (30 s and 10 s) |
+| `cl_<e>_rnd*` | Closed loop, 20 s: all 5 petals jump to random pistons every 1 s. `rnd20c`, `rnd3n`, `rnd3t`, `rnd3s*` use the `PetalController` |
+| `fpcf_open_m{8,14,17}[_smooth]` | Petal loop open; random pistons injected on the LIFT branch only, new every 100 ms exposure. LIFT runs inside the simulation; the closed form is applied offline to the stored images (§6) |
+| `fpcf_hold_m{8,14,16,17}` | The same, each piston set held for 1 s (10 exposures), to co-add frames offline into longer exposures (§6) |
 
 ## 6. Analysis
 
@@ -167,30 +168,28 @@ source $E2E/env.sh
 S=$E2E/fpcf
 
 # closed loop
-python $S/analyze_eject.py                 # cl_{lift,liftt,fpcf}_ej{1,2,5}[_plate,_smooth]: events recovered or lost, residuals
+python $S/analyze_eject.py                 # cl_{lift,liftt,fpcf}_ej{1,2,5}[_smooth]: events recovered or lost, residuals
 python $S/analyze_eject.py _m14_t500       # the same for the _m14_t500 runs
 python $S/analyze_closed.py rnd20 open lift fpcf   # cl_{open,lift,fpcf}_rnd20 (cl_open_*: run them too, as reference)
 
 # open loop: LIFT (inside SPECULA) and the closed form (offline) on the same images, against the truth
-for t in m8 m14 m17; do for s in "" _plate _smooth; do python $S/analyze_truth.py $t$s; done; done   # truth first
+for t in m8 m14 m17; do for s in "" _smooth; do python $S/analyze_truth.py $t$s; done; done   # truth first
 for t in m8 m14 m17; do
   python $S/eval_open.py $t 3 1      # defocus: closed-form variants vs LIFT
   python $S/eval_smooth.py $t        # defocus vs smooth plate, LIFT and closed form
-  python $S/eval_plate.py $t         # defocus vs even-Zernike plate
 done
 python $S/hybrid.py m8               # closed form for the pistons, LIFT for the low orders
 
 # co-added exposures (hold runs): LIFT re-run offline on the GPU, closed form with M reads of read noise
 python $S/eval_integ.py fpcf_hold_m16 0
-python $S/eval_integ.py fpcf_hold_m16_plate 1
 python $S/eval_integ.py summary
 ```
 
 ## 7. Calibration of the closed form (optional)
 
 The constants in `fpcf/models*.pkl` are the ones used for the reference runs. To rebuild them:
-1. Run the noise-free calibration configurations `fpcf_calib`, `fpcf_calib_plate` and `fpcf_calib_smooth`. They command pistons and nuisance modes through the LIFT branch.
-2. Fit the constants with `python $S/fit_calib.py`, `fit_calib_plate.py` or `fit_calib_smooth.py`.
+1. Run the noise-free calibration configurations `fpcf_calib` and `fpcf_calib_smooth`. They command pistons and nuisance modes through the LIFT branch.
+2. Fit the constants with `python $S/fit_calib.py` or `fit_calib_smooth.py`.
 
 Back up the copied pickles first.
 
