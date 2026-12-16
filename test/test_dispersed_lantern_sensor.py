@@ -219,6 +219,53 @@ class TestDispersedLanternSensor(unittest.TestCase):
             run(obj, ef)
         self.assertTrue(any('characterization pupil' in line for line in logs.output))
 
+    @cpu_and_gpu
+    def test_photon_noise(self, target_device_idx, xp):
+        # two ports with a known split; with photons_per_wl the signals are Poisson counts
+        # / photons: unbiased, with a variance s / photons (and read noise added)
+        mesh = [[0.0, 0.0], [0.0, 0.0]]
+        proj = np.zeros((len(WL), 2, 2), complex); proj[:, 0, 0] = 1.0
+        chan = np.zeros((len(WL), 2, 2), complex); chan[:, 0, 0] = np.sqrt(0.7); chan[:, 1, 0] = np.sqrt(0.3)
+        char = make_char(mesh_xy=mesh, n_modes=2, n_ports=2, projector=proj, channels=chan,
+                         target_device_idx=target_device_idx)
+        clean = DispersedLanternSensor(make_simul_params(), char, pad_factor=CHAR_PAD,
+                                       target_device_idx=target_device_idx)
+        run(clean, make_ef(target_device_idx=target_device_idx))
+        ref = cpuArray(clean.outputs['out_signals'].value).copy()
+        n = 1e4 / ref.max()
+        noisy = DispersedLanternSensor(make_simul_params(), char, pad_factor=CHAR_PAD, photons_per_wl=n,
+                                       readout_noise=2.0, noise_seed=5, target_device_idx=target_device_idx)
+        draws = []
+        for t in range(1, 401):
+            run(noisy, make_ef(t=t, target_device_idx=target_device_idx), t=t)
+            draws.append(cpuArray(noisy.outputs['out_signals'].value).copy())
+        draws = np.array(draws)
+        np.testing.assert_allclose(draws.mean(0), ref, rtol=0.02)
+        expected_std = np.sqrt(ref * n + 4.0) / n
+        np.testing.assert_allclose(draws.std(0), expected_std, rtol=0.15)
+        np.testing.assert_allclose(cpuArray(noisy.outputs['out_throughput'].value), draws[-1].sum(1), rtol=1e-5)
+
+    @cpu_and_gpu
+    def test_normalised_signals(self, target_device_idx, xp):
+        mesh = [[0.0, 0.0], [0.0, 0.0]]
+        proj = np.zeros((len(WL), 2, 2), complex); proj[:, 0, 0] = 1.0
+        chan = np.zeros((len(WL), 2, 2), complex); chan[:, 0, 0] = np.sqrt(0.7); chan[:, 1, 0] = np.sqrt(0.3)
+        char = make_char(mesh_xy=mesh, n_modes=2, n_ports=2, projector=proj, channels=chan,
+                         target_device_idx=target_device_idx)
+        obj = DispersedLanternSensor(make_simul_params(), char, pad_factor=CHAR_PAD, normalize_signals=True,
+                                     target_device_idx=target_device_idx)
+        run(obj, make_ef(target_device_idx=target_device_idx))
+        np.testing.assert_allclose(cpuArray(obj.outputs['out_signals'].value), [[0.7, 0.3]] * len(WL), rtol=1e-5)
+        self.assertTrue(np.all(cpuArray(obj.outputs['out_throughput'].value) > 1.0))   # the coupled power, kept
+
+    def test_noise_validation(self):
+        char = make_char(target_device_idx=-1)
+        with self.assertRaises(ValueError):
+            DispersedLanternSensor(make_simul_params(), char, photons_per_wl=0.0, target_device_idx=-1)
+        with self.assertRaises(ValueError):
+            DispersedLanternSensor(make_simul_params(), char, photons_per_wl=10.0, readout_noise=-1.0,
+                                   target_device_idx=-1)
+
     def test_names(self):
         self.assertIn('in_ef', DispersedLanternSensor.input_names())
         for name in ('out_signals', 'out_mode_amplitudes', 'out_throughput'):

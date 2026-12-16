@@ -67,6 +67,20 @@ class DispersedLanternSensor(BaseProcessingObj):
         pupil (default True), so that the signals are fractions of the incident
         power as the characterization defines them. Set to False to use the
         simulation's absolute amplitude.
+    photons_per_wl : float [photons], optional
+        Photon noise: the number of photons per frame entering the lantern at each
+        wavelength channel (i.e. incident on the input face, before coupling). The
+        power in every output channel becomes ``Poisson(photons_per_wl * s) +
+        Normal(0, readout_noise)`` counts, divided back by ``photons_per_wl`` so that the
+        signals stay fractions of the incident power. Default None: noiseless.
+    readout_noise : float [e-], optional
+        Read noise per output channel and wavelength (only with ``photons_per_wl``).
+    noise_seed : int, optional
+        Seed of the noise generator (default 1).
+    normalize_signals : bool, optional
+        Divide each wavelength's signals by their sum, the coupled power (after the
+        noise), for a model fitted on normalised signals. ``out_throughput`` keeps the
+        coupled fraction. Default False.
     target_device_idx : int [1], optional
         Target device for computation (CPU/GPU). Default is None
         (uses global setting).
@@ -94,6 +108,10 @@ class DispersedLanternSensor(BaseProcessingObj):
                  psf_scale: float = None,
                  wavelength_indexes=None,
                  normalize_amplitude: bool = True,
+                 photons_per_wl: float = None,
+                 readout_noise: float = 0.0,
+                 noise_seed: int = 1,
+                 normalize_signals: bool = False,
                  target_device_idx: int = None,
                  precision: int = None):
 
@@ -103,6 +121,14 @@ class DispersedLanternSensor(BaseProcessingObj):
             raise ValueError('DispersedLanternSensor needs a pl_char')
         if pad_factor is None or pad_factor < 1:
             raise ValueError('DispersedLanternSensor pad_factor must be >= 1')
+        if photons_per_wl is not None and photons_per_wl <= 0:
+            raise ValueError('DispersedLanternSensor photons_per_wl must be positive')
+        if readout_noise < 0:
+            raise ValueError('DispersedLanternSensor readout_noise must be >= 0')
+        self.photons_per_wl = None if photons_per_wl is None else float(photons_per_wl)
+        self.readout_noise = float(readout_noise)
+        self.normalize_signals = bool(normalize_signals)
+        self._rng = self.xp.random.RandomState(int(noise_seed))
 
         self.simul_params = simul_params
         self.pl_char = pl_char if wavelength_indexes is None \
@@ -294,9 +320,20 @@ class DispersedLanternSensor(BaseProcessingObj):
             self.mode_amplitudes.value[w] = g
             self.signals.value[w] = xp.abs(c) ** 2
 
+        if self.photons_per_wl is not None:
+            n = self.photons_per_wl
+            counts = self._rng.poisson(xp.clip(self.signals.value, 0, None) * n).astype(self.dtype)
+            if self.readout_noise > 0:
+                counts = counts + self._rng.normal(0.0, self.readout_noise,
+                                                   self.signals.value.shape).astype(self.dtype)
+            self.signals.value[:] = counts / self.dtype(n)
+        self.throughput.value[:] = xp.sum(self.signals.value, axis=1)
+        if self.normalize_signals:
+            self.signals.value[:] = self.signals.value / xp.maximum(self.throughput.value[:, None],
+                                                                    self.dtype(1e-12))
+
     def post_trigger(self):
         super().post_trigger()
-        self.throughput.value[:] = self.xp.sum(self.signals.value, axis=1)
         self.signals.generation_time = self.current_time
         self.mode_amplitudes.generation_time = self.current_time
         self.throughput.generation_time = self.current_time
