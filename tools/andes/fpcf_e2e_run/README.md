@@ -28,7 +28,7 @@ The SPECULA objects used by the runs are in this branch (`andes-fpcf-e2e`):
 
 **Disk.** About 0.5 GB for the copied data, plus the outputs: about 2 MB per closed-loop run, about 60 MB per open-loop run and about 130 MB per hold run (the last two store the LIFT images).
 
-**GPU.** sauron has 2 GPUs of 72 GB and is shared, so check `nvidia-smi` before starting. One run needs about 4 GB of GPU memory. A 30 s closed-loop run takes about 1 h when 16 runs share the machine.
+**GPU.** sauron has 2 GPUs of 72 GB and is shared, so check `nvidia-smi` before starting. One run needs about 8 GB of GPU memory; a run started without room fails at once with a CuPy OutOfMemoryError. A 30 s closed-loop run takes about 1 h when 16 runs share the machine.
 
 ## 1. Check out the branch
 

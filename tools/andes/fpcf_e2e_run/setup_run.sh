@@ -38,6 +38,6 @@ find "$RUN"/calib_fpcf "$RUN"/calib_plate -type l | while read -r l; do
   esac
 done
 left=$(find "$RUN"/calib_fpcf "$RUN"/calib_plate -type l -lname "$SRC/*" | wc -l)
-broken=$(find -L "$RUN"/calib_fpcf "$RUN"/calib_plate -type l | wc -l)
+broken=$(find -L "$RUN"/calib_fpcf "$RUN"/calib_plate -type l 2>/dev/null | wc -l)
 echo "links into $SRC left: $left   broken links: $broken"
 echo "run directory ready: $RUN ($(du -sh "$RUN" | cut -f1))"
