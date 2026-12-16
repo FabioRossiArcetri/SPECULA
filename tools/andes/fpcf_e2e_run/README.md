@@ -33,7 +33,7 @@ ln -s $SRC/calib_plate calib_plate    # main.root_dir of the plate runs: the sam
 for n in $(tr -s ' ' '\n' < $SRC/fpcf/runs_ron1.txt | grep -E '^(cl_lift|cl_liftt|fpcf_open|fpcf_hold)'); do
   cp $SRC/fpcf/$n.yml fpcf/
 done
-ls fpcf | wc -l                       # 76 configurations
+ls fpcf | wc -l                       # 74 configurations
 ```
 
 All paths inside the configurations are relative to the run directory:
