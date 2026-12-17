@@ -187,7 +187,7 @@ def two_pass(model, s, ron2=0.0, flux=None, vsp=0.0, steps=5, cov_rel=None):
             return 1.0 / V, None
         return None, _whiten(cov_rel * (a * b.sum()) ** 2 + np.diag(V))
 
-    w, Lw = weights(a0 * b + ron2 + vsp, a0)                                    # pass 1: mean image
+    w, Lw = weights(np.maximum(a0 * b, 1e-9) + ron2 + vsp, a0)                                # pass 1: mean image
     th, a = lifted_pistons(model, s, w, None, Lw, flux)
     w, Lw = weights(_variance(model, th, None, a, ron2, vsp), a)               # pass 2: predicted V(p1)
     th, a = lifted_pistons(model, s, w, None, Lw, flux)
@@ -292,7 +292,7 @@ def fpcf(model, s, ron2=0.0, modes=False, n_outer=3, steps=8, prior_c=None, cov_
     alpha = a0
     for it in range(n_outer):
         bc, _ = model.bW(c)
-        V0 = alpha * bc + ron2 + vsp
+        V0 = np.maximum(alpha * bc, 1e-9) + ron2 + vsp
         Lw = _whiten(cov_rel * (alpha * bc.sum()) ** 2 + np.diag(V0)) if cov_rel is not None else None
         th, alpha = lifted_pistons(model, s, 1.0 / V0, c, Lw)
         V1 = _variance(model, th, c, alpha, ron2, vsp)

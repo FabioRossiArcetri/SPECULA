@@ -17,6 +17,7 @@ tr = np.load(f'fpcf/truth_{tag}.npz'); tp, lo, K = tr['true_p'], tr['lo_mean'], 
 clean = pickle.load(open('fpcf/models.pkl', 'rb')); ttm = pickle.load(open('fpcf/models_tt.pkl', 'rb'))
 L = {1: 1150.0, 2: 1255.0}; LAM = L[1] * L[2] / (L[2] - L[1])
 sk = np.arange(3, K)
+RON2 = 1.0  # read noise 1 e- rms (ron1 runs)
 names = ['tip', 'tilt', 'focus', 'ast0', 'ast45']
 V = ['LIFT', 'FPCF pistons only', 'hybrid: FPCF + LIFT tip-tilt (exact TT model)',
      'hybrid: FPCF + LIFT 5 low orders (2nd-order model)', 'oracle: FPCF + true tip-tilt',
@@ -47,11 +48,11 @@ for ch in (1, 2):
     for k in range(K):
         s = S[k]
         c15 = np.zeros(15); c15[:5] = lz[k]
-        out[V[1]].append(F.fpcf(clean[ch]['m0'], s)[0][:5])
-        out[V[2]].append(F.fpcf(g.at(*lz[k, :2]), s)[0][:5])
-        out[V[3]].append(F.fpcf(at_fixed_c(m2, c15), s)[0][:5])
-        out[V[4]].append(F.fpcf(g.at(*lo[k, :2]), s)[0][:5])
-        out[V[5]].append(F.fpcf(g.at(*z1[k, :2]), s)[0][:5])
+        out[V[1]].append(F.fpcf(clean[ch]['m0'], s, RON2)[0][:5])
+        out[V[2]].append(F.fpcf(g.at(*lz[k, :2]), s, RON2)[0][:5])
+        out[V[3]].append(F.fpcf(at_fixed_c(m2, c15), s, RON2)[0][:5])
+        out[V[4]].append(F.fpcf(g.at(*lo[k, :2]), s, RON2)[0][:5])
+        out[V[5]].append(F.fpcf(g.at(*z1[k, :2]), s, RON2)[0][:5])
     for v, x in out.items():
         est[(v, ch)] = np.array(x) * L[ch] / (2 * np.pi)
     est[('LIFT', ch)] = -fits.getdata(d + f'lift{ch}.fits').astype(float)
